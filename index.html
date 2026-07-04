@@ -219,6 +219,51 @@
 
     <hr>
 
+    <div class="section-label">Forma de las olas</div>
+
+    <div class="control">
+      <label>Forma de onda</label>
+      <select id="waveform">
+        <option value="spiky" selected>Picos afilados (agujas)</option>
+        <option value="wavy">Olas suaves</option>
+        <option value="sawtooth">Dientes de sierra</option>
+        <option value="organic">Orgánico / tinta</option>
+      </select>
+    </div>
+
+    <div class="control">
+      <label>Intensidad de onda <span id="waveAmpVal">0.28</span></label>
+      <input type="range" id="waveAmp" min="0" max="0.6" step="0.02" value="0.28">
+    </div>
+
+    <hr>
+
+    <div class="section-label">Color</div>
+
+    <div class="control">
+      <label>Paleta</label>
+      <select id="palette">
+        <option value="bn" selected>Blanco y negro</option>
+        <option value="strobe">Estroboscópico (arcoíris)</option>
+        <option value="custom">Personalizado</option>
+      </select>
+    </div>
+
+    <div class="control" id="colorSpeedControl" style="display:none;">
+      <label>Velocidad de color <span id="colorSpeedVal">1.0</span></label>
+      <input type="range" id="colorSpeed" min="0.1" max="5" step="0.1" value="1">
+    </div>
+
+    <div class="control" id="customColorControl" style="display:none;">
+      <label>Color A / Color B</label>
+      <div style="display:flex; gap:10px;">
+        <input type="color" id="colorA" value="#00e5ff" style="flex:1; height:40px; padding:2px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.08); cursor:pointer;">
+        <input type="color" id="colorB" value="#0a0014" style="flex:1; height:40px; padding:2px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.08); cursor:pointer;">
+      </div>
+    </div>
+
+    <hr>
+
     <div class="section-label">Exportar video</div>
 
     <div class="control">
@@ -252,17 +297,64 @@
     complexity: 20,
     zoom: 1,
     rotation: 0.4,
+    waveform: 'spiky',
+    waveAmp: 0.28,
+    palette: 'bn',
+    colorSpeed: 1,
+    colorA: '#00e5ff',
+    colorB: '#0a0014',
     seed: Math.random() * 1000
   };
 
-  const RING_COUNT = 9;
+  const RING_COUNT = 14;
 
   function frac(x){ return x - Math.floor(x); }
+
+  const INNER_RATIO_BASE = { spiky: 0.42, wavy: 0.58, sawtooth: 0.30, organic: 0.38 };
+
+  function computeWiggle(waveform, i, k, seed, t, speed){
+    switch (waveform){
+      case 'wavy':
+        return Math.sin(i * 0.9 + k * 0.6 + seed + t * 0.0003 * speed);
+      case 'sawtooth': {
+        const phase = i * 0.15 + k * 0.12 + seed * 0.05 + t * 0.00025 * speed;
+        return 2 * (phase - Math.floor(phase + 0.5));
+      }
+      case 'organic': {
+        let v = 0, amp = 1, freq = 1, norm = 0;
+        for (let o = 0; o < 3; o++){
+          v += amp * Math.sin(i * 2.399963 * freq + k * 1.31 + seed + t * 0.0004 * speed * freq);
+          norm += amp;
+          amp *= 0.55; freq *= 2.3;
+        }
+        return v / norm;
+      }
+      case 'spiky':
+      default:
+        return Math.sin(i * 2.399963 + k * 1.31 + seed + t * 0.0004 * speed) *
+               Math.sin(i * 0.71 + k * 0.53 - seed * 0.7 - t * 0.00025 * speed);
+    }
+  }
+
+  function getBackground(p){
+    if (p.palette === 'custom') return p.colorB;
+    if (p.palette === 'strobe') return '#000000';
+    return '#ffffff';
+  }
+
+  function getRingColor(rankIdx, t, p){
+    if (p.palette === 'custom') return (rankIdx % 2 === 0) ? p.colorA : p.colorB;
+    if (p.palette === 'strobe'){
+      const hue = (t * 0.03 * p.colorSpeed + rankIdx * 18) % 360;
+      return (rankIdx % 2 === 0) ? `hsl(${hue},90%,55%)` : `hsl(${(hue + 180) % 360},90%,12%)`;
+    }
+    return (rankIdx % 2 === 0) ? '#000000' : '#ffffff';
+  }
 
   // Función pura de dibujo: se reutiliza tanto para la vista en vivo
   // como para el canvas oculto de grabación, en cualquier resolución.
   function drawIllusion(ctx, W, H, t, p){
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = getBackground(p);
     ctx.fillRect(0, 0, W, H);
 
     const cx = W / 2, cy = H / 2;
@@ -281,7 +373,7 @@
     // alternado por posición relativa: así el patrón siempre se ve
     // denso y alternado, sin importar en qué punto del ciclo esté cada anillo.
     rings.sort((a, b) => b.radius - a.radius);
-    rings.forEach((ring, idx) => { ring.color = (idx % 2 === 0) ? '#000000' : '#ffffff'; });
+    rings.forEach((ring, idx) => { ring.color = getRingColor(idx, t, p); });
 
     for (const ring of rings){
       if (ring.radius < 1) continue;
@@ -291,7 +383,8 @@
 
   function drawSpikeRing(ctx, cx, cy, radius, k, rotation, color, t, p){
     const points = Math.max(3, Math.round(p.complexity));
-    const innerRatio = 0.42 + 0.14 * Math.sin(k * 1.7 + p.seed);
+    const innerRatioBase = INNER_RATIO_BASE[p.waveform] || 0.42;
+    const innerRatio = innerRatioBase + 0.14 * Math.sin(k * 1.7 + p.seed);
     const ringRotation = rotation + k * 0.35 + p.seed * 0.01;
 
     ctx.beginPath();
@@ -300,11 +393,10 @@
       const outerAngle = baseAngle + ringRotation;
       const innerAngle = outerAngle + Math.PI / points;
 
-      const wiggle = Math.sin(i * 2.399963 + k * 1.31 + p.seed + t * 0.0004 * p.speed) *
-                     Math.sin(i * 0.71 + k * 0.53 - p.seed * 0.7 - t * 0.00025 * p.speed);
-      const lenFactor = 0.72 + 0.28 * wiggle;
+      const wiggle = computeWiggle(p.waveform, i, k, p.seed, t, p.speed);
+      const lenFactor = 0.72 + p.waveAmp * wiggle;
 
-      const outerR = radius * Math.max(0.35, Math.min(1, lenFactor));
+      const outerR = radius * Math.max(0.3, Math.min(1.05, lenFactor));
       const innerR = radius * innerRatio;
 
       const ox = cx + Math.cos(outerAngle) * outerR;
@@ -356,6 +448,25 @@
   document.getElementById('randomizeBtn').addEventListener('click', () => {
     params.seed = Math.random() * 1000;
   });
+
+  bindSlider('waveAmp', 'waveAmpVal', 2, 'waveAmp');
+  bindSlider('colorSpeed', 'colorSpeedVal', 1, 'colorSpeed');
+
+  document.getElementById('waveform').addEventListener('change', (e) => {
+    params.waveform = e.target.value;
+  });
+
+  const colorSpeedControl = document.getElementById('colorSpeedControl');
+  const customColorControl = document.getElementById('customColorControl');
+  const paletteSelect = document.getElementById('palette');
+  paletteSelect.addEventListener('change', (e) => {
+    params.palette = e.target.value;
+    colorSpeedControl.style.display = (params.palette === 'strobe') ? 'block' : 'none';
+    customColorControl.style.display = (params.palette === 'custom') ? 'block' : 'none';
+  });
+
+  document.getElementById('colorA').addEventListener('input', (e) => { params.colorA = e.target.value; });
+  document.getElementById('colorB').addEventListener('input', (e) => { params.colorB = e.target.value; });
 
   // ---------- Panel toggle ----------
   const panel = document.getElementById('panel');
