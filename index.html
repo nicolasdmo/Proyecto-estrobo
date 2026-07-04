@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Generador de Ilusiones Ópticas</title>
+<style>
+  :root{
+    --accent: #ff2ec4;
+    --accent2: #00e5ff;
+    --panel-bg: rgba(20,20,24,0.55);
+    --panel-border: rgba(255,255,255,0.14);
+  }
+  *{ box-sizing:border-box; }
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:#050507; color:#f2f2f4;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow:hidden;
+    overscroll-behavior:none;
+  }
+  #app{ position:fixed; inset:0; }
+  #mainCanvas{
+    position:absolute; inset:0; width:100%; height:100%;
+    display:block; background:#fff;
+    touch-action:none;
+  }
+
+  /* REC indicator */
+  #recIndicator{
+    position:fixed; top:max(14px, env(safe-area-inset-top)); left:50%;
+    transform:translateX(-50%);
+    background:rgba(0,0,0,0.65); backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,0.15);
+    color:#fff; padding:8px 16px; border-radius:999px;
+    font-size:13px; letter-spacing:.05em; font-weight:600;
+    display:flex; align-items:center; gap:8px;
+    z-index:20; opacity:0; pointer-events:none;
+    transition:opacity .25s ease;
+  }
+  #recIndicator.show{ opacity:1; }
+  #recIndicator .dot{
+    width:9px; height:9px; border-radius:50%; background:#ff2c4d;
+    box-shadow:0 0 8px #ff2c4d;
+    animation:blink 1s infinite;
+  }
+  @keyframes blink{ 0%,100%{opacity:1;} 50%{opacity:.2;} }
+
+  /* Toggle button */
+  #togglePanel{
+    position:fixed; top:max(14px, env(safe-area-inset-top)); right:14px;
+    z-index:25; width:46px; height:46px; border-radius:50%;
+    background:var(--panel-bg); border:1px solid var(--panel-border);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    color:#fff; font-size:20px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 4px 18px rgba(0,0,0,0.35);
+  }
+  #togglePanel:active{ transform:scale(0.94); }
+
+  /* Panel */
+  #panel{
+    position:fixed; top:0; right:0; height:100%;
+    width:320px; max-width:88vw;
+    background:var(--panel-bg);
+    border-left:1px solid var(--panel-border);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    box-shadow:-8px 0 30px rgba(0,0,0,0.45);
+    z-index:20;
+    padding:20px 18px 26px;
+    overflow-y:auto;
+    transform:translateX(0);
+    transition:transform .35s cubic-bezier(.4,0,.2,1);
+  }
+  #panel.hidden{ transform:translateX(105%); }
+
+  .panel-header{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:18px; padding-bottom:12px;
+    border-bottom:1px solid rgba(255,255,255,0.12);
+  }
+  .panel-header h1{
+    font-size:16px; margin:0; font-weight:700; letter-spacing:.02em;
+    background:linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  #closePanel{
+    background:none; border:none; color:#fff; opacity:.6;
+    font-size:18px; cursor:pointer; line-height:1; padding:4px;
+  }
+  #closePanel:hover{ opacity:1; }
+
+  .section-label{
+    font-size:11px; text-transform:uppercase; letter-spacing:.12em;
+    color:rgba(255,255,255,0.45); margin:18px 0 10px;
+    font-weight:700;
+  }
+  .section-label:first-of-type{ margin-top:0; }
+
+  .control{ margin-bottom:16px; }
+  .control label{
+    display:flex; justify-content:space-between; align-items:baseline;
+    font-size:13px; color:rgba(255,255,255,0.85); margin-bottom:8px;
+    font-weight:500;
+  }
+  .control label span{
+    font-variant-numeric: tabular-nums;
+    color:#fff; font-weight:700; font-size:12.5px;
+    background:rgba(255,255,255,0.08); padding:2px 8px; border-radius:8px;
+  }
+
+  input[type="range"]{
+    -webkit-appearance:none; appearance:none;
+    width:100%; height:6px; border-radius:999px;
+    background:linear-gradient(90deg, var(--accent2), var(--accent));
+    outline:none; cursor:pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none;
+    width:20px; height:20px; border-radius:50%;
+    background:#fff; border:3px solid #0a0a0c;
+    box-shadow:0 2px 8px rgba(0,0,0,0.5);
+    cursor:pointer;
+  }
+  input[type="range"]::-moz-range-thumb{
+    width:20px; height:20px; border-radius:50%;
+    background:#fff; border:3px solid #0a0a0c;
+    box-shadow:0 2px 8px rgba(0,0,0,0.5); cursor:pointer;
+  }
+
+  select, input[type="number"]{
+    width:100%; padding:10px 12px; border-radius:10px;
+    background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.18);
+    color:#fff; font-size:13px; outline:none; cursor:pointer;
+  }
+  select:focus, input[type="number"]:focus{ border-color:var(--accent2); }
+
+  .btn{
+    width:100%; padding:13px 14px; border-radius:12px; border:none;
+    font-size:14px; font-weight:700; letter-spacing:.02em;
+    cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;
+    transition:transform .12s ease, opacity .2s ease;
+  }
+  .btn:active{ transform:scale(0.97); }
+  .btn:disabled{ opacity:.5; cursor:not-allowed; transform:none; }
+
+  .btn-secondary{
+    background:rgba(255,255,255,0.1); color:#fff; border:1px solid rgba(255,255,255,0.16);
+    margin-bottom:10px;
+  }
+
+  .record-btn{
+    background:linear-gradient(90deg, var(--accent2), var(--accent));
+    color:#0a0a0c;
+    margin-top:6px;
+  }
+  .record-btn.recording{
+    background:#ff2c4d; color:#fff;
+  }
+
+  hr{ border:none; border-top:1px solid rgba(255,255,255,0.12); margin:18px 0; }
+
+  .hint{
+    font-size:11.5px; color:rgba(255,255,255,0.4); margin-top:10px; line-height:1.4;
+  }
+
+  @media (max-width:640px){
+    #panel{
+      top:auto; bottom:0; left:0; right:0; width:100%; max-width:100%;
+      height:auto; max-height:78vh;
+      border-left:none; border-top:1px solid var(--panel-border);
+      border-radius:22px 22px 0 0;
+      transform:translateY(0);
+    }
+    #panel.hidden{ transform:translateY(105%); }
+    #togglePanel{ bottom:max(14px, env(safe-area-inset-bottom)); top:auto; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="mainCanvas"></canvas>
+
+  <div id="recIndicator"><span class="dot"></span><span id="recTime">00:00</span> / <span id="recTotal">00:00</span></div>
+
+  <button id="togglePanel" title="Mostrar/ocultar controles">⚙️</button>
+
+  <div id="panel">
+    <div class="panel-header">
+      <h1>ILUSIÓN ÓPTICA</h1>
+      <button id="closePanel">✕</button>
+    </div>
+
+    <div class="section-label">Animación</div>
+
+    <div class="control">
+      <label>Velocidad <span id="speedVal">1.0</span></label>
+      <input type="range" id="speed" min="0.1" max="4" step="0.1" value="1">
+    </div>
+
+    <div class="control">
+      <label>Complejidad / Picos <span id="complexityVal">20</span></label>
+      <input type="range" id="complexity" min="5" max="60" step="1" value="20">
+    </div>
+
+    <div class="control">
+      <label>Zoom / Escala <span id="zoomVal">1.00</span></label>
+      <input type="range" id="zoom" min="0.4" max="2.5" step="0.05" value="1">
+    </div>
+
+    <div class="control">
+      <label>Rotación <span id="rotationVal">0.4</span></label>
+      <input type="range" id="rotation" min="-3" max="3" step="0.05" value="0.4">
+    </div>
+
+    <button id="randomizeBtn" class="btn btn-secondary">🎲 Aleatorizar patrón</button>
+
+    <hr>
+
+    <div class="section-label">Exportar video</div>
+
+    <div class="control">
+      <label>Formato de salida</label>
+      <select id="format">
+        <option value="1080x1920" selected>Vertical 9:16 (Reels / TikTok / Stories)</option>
+        <option value="1080x1350">Vertical 4:5 (Instagram feed)</option>
+        <option value="1080x1080">Cuadrado 1:1 (Feed / Post)</option>
+        <option value="1920x1080">Horizontal 16:9 (YouTube)</option>
+        <option value="720x1280">Vertical 9:16 ligero (720p)</option>
+      </select>
+    </div>
+
+    <div class="control">
+      <label>Duración <span id="durationVal">15</span>s</label>
+      <input type="range" id="duration" min="1" max="60" step="1" value="15">
+    </div>
+
+    <button id="recordBtn" class="btn record-btn">● Grabar video</button>
+    <div class="hint" id="recHint">El video se graba en el formato y duración elegidos, sin el panel de controles, y se descarga automáticamente en .webm al terminar.</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------- Parámetros del patrón ----------
+  const params = {
+    speed: 1,
+    complexity: 20,
+    zoom: 1,
+    rotation: 0.4,
+    seed: Math.random() * 1000
+  };
+
+  const RING_COUNT = 9;
+
+  function frac(x){ return x - Math.floor(x); }
+
+  // Función pura de dibujo: se reutiliza tanto para la vista en vivo
+  // como para el canvas oculto de grabación, en cualquier resolución.
+  function drawIllusion(ctx, W, H, t, p){
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    const cx = W / 2, cy = H / 2;
+    const maxRadius = Math.hypot(W, H) / 2 * 0.82 * p.zoom;
+    const globalCycle = t * 0.00025 * p.speed;
+    const globalRotation = t * 0.0009 * p.rotation;
+
+    const rings = [];
+    for (let k = 0; k < RING_COUNT; k++){
+      const progress = frac(globalCycle + k / RING_COUNT);
+      const eased = Math.pow(progress, 0.6);
+      const radius = eased * maxRadius;
+      rings.push({ radius, k });
+    }
+    // Orden de mayor a menor radio (de afuera hacia adentro) y color
+    // alternado por posición relativa: así el patrón siempre se ve
+    // denso y alternado, sin importar en qué punto del ciclo esté cada anillo.
+    rings.sort((a, b) => b.radius - a.radius);
+    rings.forEach((ring, idx) => { ring.color = (idx % 2 === 0) ? '#000000' : '#ffffff'; });
+
+    for (const ring of rings){
+      if (ring.radius < 1) continue;
+      drawSpikeRing(ctx, cx, cy, ring.radius, ring.k, globalRotation, ring.color, t, p);
+    }
+  }
+
+  function drawSpikeRing(ctx, cx, cy, radius, k, rotation, color, t, p){
+    const points = Math.max(3, Math.round(p.complexity));
+    const innerRatio = 0.42 + 0.14 * Math.sin(k * 1.7 + p.seed);
+    const ringRotation = rotation + k * 0.35 + p.seed * 0.01;
+
+    ctx.beginPath();
+    for (let i = 0; i < points; i++){
+      const baseAngle = i * (2 * Math.PI / points);
+      const outerAngle = baseAngle + ringRotation;
+      const innerAngle = outerAngle + Math.PI / points;
+
+      const wiggle = Math.sin(i * 2.399963 + k * 1.31 + p.seed + t * 0.0004 * p.speed) *
+                     Math.sin(i * 0.71 + k * 0.53 - p.seed * 0.7 - t * 0.00025 * p.speed);
+      const lenFactor = 0.72 + 0.28 * wiggle;
+
+      const outerR = radius * Math.max(0.35, Math.min(1, lenFactor));
+      const innerR = radius * innerRatio;
+
+      const ox = cx + Math.cos(outerAngle) * outerR;
+      const oy = cy + Math.sin(outerAngle) * outerR;
+      const ix = cx + Math.cos(innerAngle) * innerR;
+      const iy = cy + Math.sin(innerAngle) * innerR;
+
+      if (i === 0) ctx.moveTo(ox, oy); else ctx.lineTo(ox, oy);
+      ctx.lineTo(ix, iy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // ---------- Canvas principal (vista en vivo) ----------
+  const mainCanvas = document.getElementById('mainCanvas');
+  const mainCtx = mainCanvas.getContext('2d');
+
+  function resizeMainCanvas(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    mainCanvas.width = Math.round(window.innerWidth * dpr);
+    mainCanvas.height = Math.round(window.innerHeight * dpr);
+  }
+  window.addEventListener('resize', resizeMainCanvas);
+  resizeMainCanvas();
+
+  function mainLoop(t){
+    requestAnimationFrame(mainLoop);
+    drawIllusion(mainCtx, mainCanvas.width, mainCanvas.height, t, params);
+  }
+  requestAnimationFrame(mainLoop);
+
+  // ---------- Controles (sliders) ----------
+  function bindSlider(id, valId, decimals, onChange){
+    const el = document.getElementById(id);
+    const valEl = document.getElementById(valId);
+    el.addEventListener('input', () => {
+      const v = parseFloat(el.value);
+      params[onChange] = v;
+      valEl.textContent = decimals === 0 ? Math.round(v) : v.toFixed(decimals);
+    });
+  }
+  bindSlider('speed', 'speedVal', 1, 'speed');
+  bindSlider('complexity', 'complexityVal', 0, 'complexity');
+  bindSlider('zoom', 'zoomVal', 2, 'zoom');
+  bindSlider('rotation', 'rotationVal', 2, 'rotation');
+
+  document.getElementById('randomizeBtn').addEventListener('click', () => {
+    params.seed = Math.random() * 1000;
+  });
+
+  // ---------- Panel toggle ----------
+  const panel = document.getElementById('panel');
+  const togglePanelBtn = document.getElementById('togglePanel');
+  const closePanelBtn = document.getElementById('closePanel');
+  function setPanelVisible(visible){
+    panel.classList.toggle('hidden', !visible);
+  }
+  togglePanelBtn.addEventListener('click', () => setPanelVisible(panel.classList.contains('hidden')));
+  closePanelBtn.addEventListener('click', () => setPanelVisible(false));
+
+  // ---------- Duración ----------
+  const durationInput = document.getElementById('duration');
+  const durationVal = document.getElementById('durationVal');
+  durationInput.addEventListener('input', () => {
+    durationVal.textContent = durationInput.value;
+  });
+
+  // ---------- Grabación de video ----------
+  const formatSelect = document.getElementById('format');
+  const recordBtn = document.getElementById('recordBtn');
+  const recIndicator = document.getElementById('recIndicator');
+  const recTimeEl = document.getElementById('recTime');
+  const recTotalEl = document.getElementById('recTotal');
+  const recHint = document.getElementById('recHint');
+
+  const recCanvas = document.createElement('canvas');
+  const recCtx = recCanvas.getContext('2d');
+  let recRAF = null;
+  let recorder = null;
+  let recordTimeout = null;
+  let recTickInterval = null;
+  let recStartTime = 0;
+  let recDurationMs = 0;
+
+  const supportsRecording = !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+  if (!supportsRecording){
+    recordBtn.disabled = true;
+    recHint.textContent = 'Tu navegador no soporta grabación de video (MediaRecorder). Probá con Chrome, Edge o Firefox actualizados.';
+  }
+
+  function fmtTime(ms){
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return mm + ':' + ss;
+  }
+
+  function pickMimeType(){
+    const candidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  function recLoop(t){
+    recRAF = requestAnimationFrame(recLoop);
+    drawIllusion(recCtx, recCanvas.width, recCanvas.height, t, params);
+  }
+
+  function startRecording(){
+    const [w, h] = formatSelect.value.split('x').map(Number);
+    recCanvas.width = w;
+    recCanvas.height = h;
+
+    recRAF = requestAnimationFrame(recLoop);
+
+    const stream = recCanvas.captureStream(60);
+    const mimeType = pickMimeType();
+    try {
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    } catch (err){
+      cancelAnimationFrame(recRAF);
+      alert('No se pudo iniciar la grabación en este navegador.');
+      return;
+    }
+
+    const chunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = () => {
+      cancelAnimationFrame(recRAF);
+      clearInterval(recTickInterval);
+      const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ilusion-optica-${w}x${h}-${Date.now()}.webm`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      setRecordingUI(false);
+    };
+
+    recDurationMs = Number(durationInput.value) * 1000;
+    recStartTime = performance.now();
+    recorder.start();
+    setRecordingUI(true);
+
+    recTickInterval = setInterval(() => {
+      const elapsed = performance.now() - recStartTime;
+      recTimeEl.textContent = fmtTime(elapsed);
+      recTotalEl.textContent = fmtTime(recDurationMs);
+    }, 100);
+
+    recordTimeout = setTimeout(() => {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+    }, recDurationMs);
+  }
+
+  function stopRecording(){
+    clearTimeout(recordTimeout);
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+
+  function setRecordingUI(recording){
+    recordBtn.classList.toggle('recording', recording);
+    recordBtn.textContent = recording ? '■ Detener grabación' : '● Grabar video';
+    formatSelect.disabled = recording;
+    durationInput.disabled = recording;
+    recIndicator.classList.toggle('show', recording);
+    if (!recording){
+      recTimeEl.textContent = '00:00';
+      recTotalEl.textContent = '00:00';
+    }
+  }
+
+  recordBtn.addEventListener('click', () => {
+    if (!supportsRecording) return;
+    if (recorder && recorder.state !== 'inactive'){
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
